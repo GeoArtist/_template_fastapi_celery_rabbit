@@ -1,0 +1,70 @@
+
+services:
+  rabbitmq:
+    image: rabbitmq:3-management
+    container_name: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS}
+    ports:
+      - "${RABBITMQ_AMQP_PORT}:5672"
+      - "${RABBITMQ_MANAGEMENT_PORT}:15672"
+    volumes:
+      - ./src/api/rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf:ro
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "check_port_connectivity"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7
+    container_name: redis
+    ports:
+      - "${REDIS_PORT}:6379"
+
+  api:
+    build: .
+    container_name: fastapi
+    command: uvicorn src.api.main:app --host ${API_HOST} --port ${API_PORT} --reload
+    volumes:
+      - ./src:/app/src
+    ports:
+      - "${API_PORT}:${API_PORT}"
+    env_file: .env
+    depends_on:
+      - rabbitmq
+      - redis
+
+  worker:
+    build: .
+    container_name: celery_worker
+    command: celery -A src.api.celery_app.celery_app worker --loglevel=info
+    volumes:
+      - ./src:/app/src
+    env_file: .env
+    depends_on:
+      - rabbitmq
+      - redis
+
+  beat:
+    build: .
+    container_name: celery_beat
+    command: celery -A src.api.celery_app.celery_app beat --loglevel=info
+    volumes:
+      - ./src:/app/src
+    env_file: .env
+    depends_on:
+      - rabbitmq
+      - redis
+
+  flower:
+    build: .
+    container_name: flower
+    command: celery -A src.api.celery_app.celery_app flower --port=${FLOWER_PORT}
+    ports:
+      - "${FLOWER_PORT}:${FLOWER_PORT}"
+    env_file: .env
+    depends_on:
+      - rabbitmq
+      - redis
